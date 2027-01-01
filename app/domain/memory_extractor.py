@@ -62,13 +62,17 @@ Rules:
         trimmed_response = assistant_response[:800]
 
         messages = [
-            {"role": "system", "content": self.SYSTEM_PROMPT},
+            {
+                "role": "system",
+                "content": self.SYSTEM_PROMPT,
+            },
             {
                 "role": "user",
                 "content": (
-                    f"Extract memories from this conversation:\n\n"
-                    f"User: {user_message}\n\n"
-                    f"Assistant: {trimmed_response}"
+                    "Extract long-term learning memories about the user "
+                    "from this message. Return an empty memories array "
+                    "if there is no useful information.\n\n"
+                    f"User message:\n{user_message[:1200]}"
                 ),
             },
         ]
@@ -78,6 +82,8 @@ Rules:
                 messages=messages,
                 schema=self.RESPONSE_SCHEMA,
                 schema_name="memory_extraction",
+                max_tokens=256,
+                purpose="memory_extraction",
             )
 
             memories = parsed.get("memories", [])

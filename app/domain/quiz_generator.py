@@ -60,6 +60,7 @@ class QuizGenerator:
             schema=self.RESPONSE_SCHEMA,
             schema_name="quiz_generation",
             max_tokens=1500,
+            purpose="quiz_generation",
         )
 
         questions = parsed.get("questions", [])

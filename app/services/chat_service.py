@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 class ChatService:
-    MAX_TOOL_ITERATIONS = 3
+    MAX_TOOL_ITERATIONS = 5
 
     def __init__(
         self,
@@ -91,12 +91,19 @@ class ChatService:
             result = await self.llm.generate_with_tools(
                 messages=working_messages,
                 tools=AVAILABLE_TOOLS,
+                purpose="chat_answer",
             )
             total_tokens += result["tokens"]
 
-            tool_calls = result["tool_calls"]
+            tool_calls = result.get("tool_calls") or []
             if not tool_calls:
-                return result["content"] or "", total_tokens
+                answer = (result.get("content") or "").strip()
+                if result.get("finish_reason") == "length":
+                    logger.warning(
+                        "Assistant response may be truncated: "
+                        "Groq finish_reason=length."
+                    )
+                return answer, total_tokens
 
             working_messages.append({
                 "role": "assistant",
@@ -105,20 +112,40 @@ class ChatService:
             })
 
             for call in tool_calls:
-                fn_name = call["function"]["name"]
-                try:
-                    fn_args = json.loads(call["function"]["arguments"] or "{}")
-                except json.JSONDecodeError:
-                    fn_args = {}
-
-                tool_result = await executor.execute(fn_name, fn_args)
+                function = call.get("function") or {}
+                fn_name = function.get("name")
+                if not fn_name:
+                    logger.warning("Skipping tool call without a function name: %s", call)
+                    tool_result = "Tool call rejected: missing function name."
+                else:
+                    raw_args = function.get("arguments") or "{}"
+                    try:
+                        fn_args = json.loads(raw_args)
+                        if not isinstance(fn_args, dict):
+                            raise ValueError("Tool arguments must be a JSON object.")
+                    except (json.JSONDecodeError, ValueError, TypeError) as exc:
+                        logger.warning(
+                            "Invalid arguments for tool %s: %s",
+                            fn_name,
+                            exc,
+                        )
+                        tool_result = "Tool call rejected: invalid JSON arguments."
+                    else:
+                        tool_result = await executor.execute(fn_name, fn_args)
                 working_messages.append({
                     "role": "tool",
                     "tool_call_id": call["id"],
                     "content": tool_result,
                 })
 
-        answer, tokens = await self.llm.generate(working_messages)
+        logger.warning(
+            "Maximum tool iterations (%s) reached; requesting a final answer.",
+            self.MAX_TOOL_ITERATIONS,
+        )
+        answer, tokens = await self.llm.generate(
+            working_messages,
+            purpose="chat_fallback",
+        )
         return answer, total_tokens + tokens
 
     async def send_message(self, user_id: str, content: str):
@@ -132,8 +159,12 @@ class ChatService:
             content=content,
         )
         
-        history = await self.repo.get_messages(session_id, limit=20)
-        history_dict = [{"role": m.role, "content": m.content} for m in history]
+        history = await self.repo.get_messages(session_id, limit=8)
+        history_dict = [
+            {"role": m.role, "content": m.content}
+            for m in history
+            if str(m.id) != str(user_msg.id)
+        ]
 
         memories = await self.memory_service.search_similar(user_id, content, limit=5)
         if not memories:
@@ -162,12 +193,13 @@ class ChatService:
             tokens_used=tokens,
         )
         
-        await self._extract_and_store_memories(
-            user_id=user_id,
-            session_id=session_id,
-            user_message=content,
-            answer=answer,
-        )
+        if self._should_extract_memories(content):
+            await self._extract_and_store_memories(
+                user_id=user_id,
+                session_id=session_id,
+                user_message=content,
+                answer=answer,
+            )
 
         new_count = session.message_count + 2
         session.message_count = new_count
@@ -209,3 +241,29 @@ class ChatService:
             "assistant_message": assistant_msg,
             "session_id": session_id,
         }
+        
+    @staticmethod
+    def _should_extract_memories(message: str) -> bool:
+        """Skip memory extraction for short, non-informative messages."""
+
+        text = message.strip().lower()
+
+        if len(text) < 20:
+            return False
+
+        ignored_phrases = {
+            "hello",
+            "hi",
+            "thanks",
+            "thank you",
+            "ok",
+            "okay",
+            "bye",
+            "سلام",
+            "ممنون",
+            "مرسی",
+            "باشه",
+            "خداحافظ",
+        }
+
+        return text not in ignored_phrases

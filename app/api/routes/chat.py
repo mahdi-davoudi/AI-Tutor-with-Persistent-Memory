@@ -1,7 +1,7 @@
 import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.core.config import get_settings
+# from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
 from app.core.security import get_current_user
 from app.domain.memory_extractor import MemoryExtractor
@@ -23,9 +23,8 @@ router = APIRouter(
 
 
 def get_chat_service() -> ChatService:
-    settings = get_settings()
-    llm = LLMService(api_key=settings.anthropic_api_key)
-
+    llm = LLMService()
+    
     return ChatService(
         repo=ChatRepository(),
         llm=llm,

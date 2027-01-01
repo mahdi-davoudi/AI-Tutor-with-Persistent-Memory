@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     embedding_model_name: str = "sentence-transformers/all-MiniLM-L6-v2"
     document_relevance_threshold: float = 0.35
     
+    groq_api_key: str = ""
+    groq_model_id: str = "qwen/qwen3.8-27b"
+    groq_api_url: str = "https://api.groq.com/openai/v1/chat/completions"
+        
     @property
     def is_production(self) -> bool:
         return self.app_env.lower() == "production"

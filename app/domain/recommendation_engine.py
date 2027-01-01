@@ -49,6 +49,7 @@ class RecommendationEngine:
                 messages=messages,
                 schema=self.RESPONSE_SCHEMA,
                 schema_name="learning_recommendation",
+                purpose="learning_recommendation",
             )
         except Exception as e:
             print(f"RECOMMENDATION ENGINE ERROR: {e}")
